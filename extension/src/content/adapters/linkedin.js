@@ -4,21 +4,36 @@ export const initLinkedinAdapter = () => {
     const matches = text.match(/#[\w\u0590-\u05ff]+/g) || [];
     return matches.map(tag => tag.substring(1).toLowerCase());
   };
-
   const getActivePost = () => {
-    // Find the most visible post in the viewport
-    const posts = Array.from(document.querySelectorAll('div[data-urn], div.feed-shared-update-v2, .fie-impression-container, div[data-id]'));
+    // If a modal/dialog is open (LinkedIn often opens posts in overlays), prioritize it!
+    const visibleModal = Array.from(document.querySelectorAll('.artdeco-modal, [role="dialog"]')).find(m => {
+      const r = m.getBoundingClientRect();
+      return m.offsetParent !== null && r.width > 0 && r.right > 0 && r.left < window.innerWidth;
+    });
+    if (visibleModal) return visibleModal;
+
+    // Find the most specific visible post container, avoiding broad wrappers like 'main'
+    const posts = Array.from(document.querySelectorAll('div[data-urn], div.feed-shared-update-v2, .fie-impression-container, div[data-id], article'));
     let maxVisibleHeight = 0;
     let activePost = null;
     
     for (const post of posts) {
+      // Skip obviously hidden elements (display: none)
+      if (post.offsetParent === null) continue;
+      
       const rect = post.getBoundingClientRect();
+      
+      // SPA Stale DOM Check: Ensure element is horizontally on-screen (not pushed off left/right)
+      if (rect.right <= 0 || rect.left >= window.innerWidth || rect.width === 0) continue;
+      
       const visibleHeight = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
-      if (visibleHeight > maxVisibleHeight) {
+      
+      if (visibleHeight > maxVisibleHeight && visibleHeight > 50) {
         maxVisibleHeight = visibleHeight;
         activePost = post;
       }
     }
+    
     return activePost || document.body;
   };
 
@@ -65,10 +80,10 @@ export const initLinkedinAdapter = () => {
       const avatarImg = post.querySelector('.update-components-actor__avatar-image, .feed-shared-actor__avatar-image, .update-components-actor img, a[data-tracking-control-name="actor_container"] img, img.EntityPhoto-circle-3, img[alt]:not([alt=""])');
       if (avatarImg && avatarImg.alt) {
         let rawName = avatarImg.alt;
-        // Clean up common LinkedIn screen-reader prefixes and suffixes (e.g. "View Arpit Bhayani's graphic link")
-        // Account for smart quotes (’) which LinkedIn often uses!
+        // Clean up common LinkedIn screen-reader prefixes and suffixes
+        // Account for smart quotes (’) and 'open to work' variants
         rawName = rawName.replace(/^(View\s+|Picture\s+of\s+)/i, '')
-                         .replace(/([\'’]s\s+profile.*|[\'’]s\s+graphic\s+link.*|[\'’]s\s+photo.*)$/i, '')
+                         .replace(/([\'’]s\s+(profile|graphic\s+link|photo|open\s+to\s+work).*)$/i, '')
                          .trim();
         if (rawName && !rawName.toLowerCase().includes('profile')) {
           author = rawName;
