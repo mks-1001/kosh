@@ -1,0 +1,26 @@
+# IDEs
+*.idea/*
+.vscode/
+
+# System Files
+.DS_Store
+Thumbs.db
+
+# Chrome Extension / Web Builds
+*.crx
+*.pem
+dist/
+build/
+out/
+
+# Node (in case of future bundling/linting)
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# Python (for scripts like make_icons.py)
+__pycache__/
+*.py[cod]
+
+*_secret_*.json
+*.env

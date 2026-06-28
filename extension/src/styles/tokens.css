@@ -1,0 +1,27 @@
+:root {
+  /* Kosh Color Palette */
+  --kosh-bg-dark: #0f172a;
+  --kosh-bg-card: #1e293b;
+  --kosh-text-primary: #f8fafc;
+  --kosh-text-muted: #94a3b8;
+  
+  --kosh-azure: #0ea5e9; /* Mind/Depth */
+  --kosh-amber: #f59e0b; /* Knowledge/Spark */
+  --kosh-sage: #10b981;  /* Context/Growth */
+
+  /* Borders & Shadows */
+  --kosh-border-color: #334155;
+  --kosh-radius: 8px;
+  --kosh-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+}
