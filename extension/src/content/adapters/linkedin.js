@@ -159,7 +159,8 @@ export const initLinkedinAdapter = () => {
 
     window.__koshActivePostTitle = author ? `LinkedIn Post by ${author}` : 'LinkedIn Post';
     window.__koshActivePostCaption = caption;
-    window.__koshActivePostThumbnail = thumbnail;
+    window.__koshActivePostMultimedia = thumbnail ? [{ type: 'image', url: thumbnail, alt: 'LinkedIn Post Image' }] : [];
+    window.__koshActiveDomainMetadata = { author };
     window.__koshActivePostTags = extractHashtags(caption);
   };
 
@@ -233,8 +234,9 @@ export const initLinkedinAdapter = () => {
             url: window.__koshActivePostUrl || window.location.href,
             title: window.__koshActivePostTitle,
             note: window.__koshActivePostCaption,
-            thumbnail: window.__koshActivePostThumbnail,
+            multimedia: window.__koshActivePostMultimedia,
             tags: window.__koshActivePostTags || [],
+            domain_metadata: window.__koshActiveDomainMetadata || {},
             source: 'LinkedIn'
           }
         });

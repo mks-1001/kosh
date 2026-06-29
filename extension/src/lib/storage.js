@@ -1,5 +1,6 @@
-// src/lib/storage.js
 import { generateId, detectPlatform } from './utils';
+import { createBaseLink, mergeLinkData } from './schema';
+import { enrichLink } from './gemini';
 
 export const getLinks = async () => {
   const data = await chrome.storage.local.get('links');
@@ -22,37 +23,37 @@ export const getLinks = async () => {
   return links;
 };
 
-export const saveLink = async (link) => {
+export const saveLink = async (linkData) => {
   const links = await getLinks();
   
-  // Try to find existing link by ID or URL
+  // Find existing
   let existingIndex = -1;
-  if (link.id) {
-    existingIndex = links.findIndex(l => l.id === link.id);
-  }
-  if (existingIndex === -1 && link.url) {
-    existingIndex = links.findIndex(l => l.url === link.url);
+  if (linkData.id) {
+    existingIndex = links.findIndex(l => l.id === linkData.id);
+  } else if (linkData.url) {
+    existingIndex = links.findIndex(l => l.url === linkData.url);
   }
 
+  let finalLink;
   if (existingIndex > -1) {
-    // Preserve old data that shouldn't be overwritten
-    const old = links[existingIndex];
-    link.id = old.id;
-    link.saved_at = old.saved_at;
-    link.source = link.source || old.source;
-    link.updated_at = new Date().toISOString();
-    links[existingIndex] = { ...old, ...link };
+    finalLink = mergeLinkData(links[existingIndex], linkData);
   } else {
-    // New link
-    link.id = link.id || generateId();
-    link.saved_at = link.saved_at || new Date().toISOString();
-    link.updated_at = new Date().toISOString();
-    link.source = link.source || await detectPlatform(link.url);
-    links.unshift(link); 
+    // Create new using base schema
+    const base = await createBaseLink(linkData.url, linkData.title, "", linkData.note);
+    finalLink = mergeLinkData(base, linkData);
+  }
+
+  // Gemini Enrichment is now on-demand via the UI.
+  // We no longer automatically trigger it during saveLink.
+
+  if (existingIndex > -1) {
+    links[existingIndex] = finalLink;
+  } else {
+    links.unshift(finalLink); 
   }
   
   await chrome.storage.local.set({ links });
-  return link;
+  return finalLink;
 };
 
 export const deleteLink = async (id) => {
@@ -65,8 +66,11 @@ export const exportJSON = async () => {
   const links = await getLinks();
   const blob = new Blob([JSON.stringify(links, null, 2)], {type: "application/json"});
   const url = URL.createObjectURL(blob);
-  chrome.downloads.download({
-    url: url,
-    filename: `kosh-export-${new Date().toISOString().split('T')[0]}.json`
-  });
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `kosh-export-${new Date().toISOString().split('T')[0]}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 };

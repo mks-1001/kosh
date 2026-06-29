@@ -7,8 +7,9 @@ export const initInstagramAdapter = () => {
   window.__koshActivePostUrl = '';
   window.__koshActivePostTitle = 'Instagram Post';
   window.__koshActivePostCaption = '';
-  window.__koshActivePostThumbnail = '';
+  window.__koshActivePostMultimedia = [];
   window.__koshActivePostTags = [];
+  window.__koshActiveDomainMetadata = {};
 
   // Helper to extract hashtags
   const extractHashtags = (text) => {
@@ -221,7 +222,8 @@ export const initInstagramAdapter = () => {
 
     window.__koshActivePostTitle = author ? `Instagram Post by @${author}` : 'Instagram Post';
     window.__koshActivePostCaption = caption + keywordsText;
-    window.__koshActivePostThumbnail = thumbnail;
+    window.__koshActivePostMultimedia = thumbnail ? [{ type: 'image', url: thumbnail, alt: 'Instagram Post Image/Video' }] : [];
+    window.__koshActiveDomainMetadata = { author, type: layoutType };
     
     // Merge regex-extracted hashtags + bracket-tags
     window.__koshActivePostTags = Array.from(new Set([
@@ -232,8 +234,9 @@ export const initInstagramAdapter = () => {
     console.log('[Kosh Insta] Extraction Complete:', {
       title: window.__koshActivePostTitle,
       captionPreview: window.__koshActivePostCaption.substring(0, 50) + '...',
-      thumbnail,
-      tags: window.__koshActivePostTags
+      multimedia: window.__koshActivePostMultimedia,
+      tags: window.__koshActivePostTags,
+      domain_metadata: window.__koshActiveDomainMetadata
     });
   };
 
@@ -326,8 +329,9 @@ export const initInstagramAdapter = () => {
           url: window.__koshActivePostUrl || window.location.href,
           title: window.__koshActivePostTitle,
           note: window.__koshActivePostCaption,
-          thumbnail: window.__koshActivePostThumbnail,
+          multimedia: window.__koshActivePostMultimedia,
           tags: window.__koshActivePostTags || [],
+          domain_metadata: window.__koshActiveDomainMetadata || {},
           source: 'Instagram'
         }
       });

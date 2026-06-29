@@ -6,7 +6,7 @@ export default function Popup() {
 
   useEffect(() => {
     if (chrome && chrome.storage) {
-      chrome.storage.local.get('theme', (res) => {
+      chrome.storage.local.get(['theme', 'auth_token'], (res) => {
         const currentTheme = res.theme || 'dark';
         setTheme(currentTheme);
         document.body.setAttribute('data-theme', currentTheme);
@@ -16,7 +16,7 @@ export default function Popup() {
 
   const openDashboard = () => {
     if (chrome && chrome.tabs) {
-      chrome.tabs.create({ url: chrome.runtime.getURL('src/pages/dashboard/index.html') });
+      chrome.tabs.create({ url: 'http://localhost:8080' });
       window.close();
     }
   };
@@ -48,7 +48,6 @@ export default function Popup() {
       window.close();
     }
   };
-
   return (
     <div className="popup-container mini-menu">
       <header className="popup-header">

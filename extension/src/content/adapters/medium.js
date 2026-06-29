@@ -52,7 +52,16 @@ export const initMediumAdapter = () => {
     window.__koshActivePostUrl = url;
     window.__koshActivePostTitle = title || (author ? `Medium Article by ${author}` : 'Medium Article');
     window.__koshActivePostCaption = caption;
-    window.__koshActivePostThumbnail = thumbnail;
+    window.__koshActivePostMultimedia = thumbnail ? [{ type: 'image', url: thumbnail, alt: 'Medium Article Header' }] : [];
+    
+    // Find read time
+    let readTime = '';
+    const readTimeMeta = document.querySelector('meta[name="twitter:data1"]');
+    if (readTimeMeta && readTimeMeta.content.includes('min read')) {
+      readTime = readTimeMeta.content;
+    }
+    
+    window.__koshActiveDomainMetadata = { author, readTime, type: 'article' };
     
     // Medium specific tags based on tags in page (sometimes in meta property="article:tag")
     const tagsMeta = Array.from(document.querySelectorAll('meta[property="article:tag"]')).map(t => t.content.toLowerCase());
@@ -98,8 +107,9 @@ export const initMediumAdapter = () => {
             url: window.__koshActivePostUrl || window.location.href,
             title: window.__koshActivePostTitle,
             note: window.__koshActivePostCaption,
-            thumbnail: window.__koshActivePostThumbnail,
+            multimedia: window.__koshActivePostMultimedia,
             tags: window.__koshActivePostTags || [],
+            domain_metadata: window.__koshActiveDomainMetadata || {},
             source: 'Medium'
           }
         });

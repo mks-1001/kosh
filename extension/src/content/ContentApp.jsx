@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { saveLink, getLinks } from '../lib/storage';
+import { enrichLink } from '../lib/gemini';
 import './ContentApp.css';
 
 export default function ContentApp() {
@@ -12,8 +13,12 @@ export default function ContentApp() {
   const [tagsArray, setTagsArray] = useState([]);
   const [tagInput, setTagInput] = useState('');
   const [note, setNote] = useState('');
-  const [thumbnail, setThumbnail] = useState('');
+  const [aiSummary, setAiSummary] = useState('');
+  const [multimedia, setMultimedia] = useState([]);
+  const [domainMetadata, setDomainMetadata] = useState({});
   const [saving, setSaving] = useState(false);
+  const [enriching, setEnriching] = useState(false);
+  const [enrichStatus, setEnrichStatus] = useState('');
   const [existingId, setExistingId] = useState(null);
   const [theme, setTheme] = useState('dark');
   const dialogOpenRef = useRef(false);
@@ -49,6 +54,7 @@ export default function ContentApp() {
         setSnippets(existing && existing.snippets ? existing.snippets : []);
         setTagsArray(existing && existing.tags ? existing.tags : []);
         setNote(existing ? (existing.note || '') : '');
+        setAiSummary(existing ? (existing.ai_summary || '') : '');
         setExistingId(existing ? existing.id : null);
         
         setSaving(false);
@@ -57,13 +63,13 @@ export default function ContentApp() {
       initializeEdit();
     }
 
-    const openDialogFlow = async (targetUrl, titleOverride, incomingSnippet, incomingNote, incomingThumbnail, incomingTags) => {
+    const openDialogFlow = async (targetUrl, titleOverride, incomingSnippet, incomingNote, incomingMultimedia, incomingTags, incomingDomainMeta) => {
       if (dialogOpenRef.current && urlRef.current === targetUrl) {
         // Dialog is already open FOR THIS POST. Only append snippet to preserve unsaved state.
         if (incomingSnippet) {
           setSnippets(prev => {
-            if (!prev.find(s => s.text === incomingSnippet)) {
-              return [...prev, { text: incomingSnippet, added_at: new Date().toISOString() }];
+            if (!prev.find(s => s.content === incomingSnippet)) {
+              return [...prev, { type: 'text', content: incomingSnippet, added_at: new Date().toISOString() }];
             }
             return prev;
           });
@@ -71,11 +77,20 @@ export default function ContentApp() {
         if (incomingNote && !note) {
           setNote(incomingNote);
         }
-        if (incomingThumbnail && !thumbnail) {
-          setThumbnail(incomingThumbnail);
+        if (incomingMultimedia && incomingMultimedia.length > 0) {
+          setMultimedia(prev => {
+             const updated = [...prev];
+             incomingMultimedia.forEach(m => {
+               if (!updated.find(existing => existing.url === m.url)) updated.push(m);
+             });
+             return updated;
+          });
         }
         if (incomingTags && incomingTags.length > 0) {
           setTagsArray(prev => Array.from(new Set([...prev, ...incomingTags])));
+        }
+        if (incomingDomainMeta && Object.keys(incomingDomainMeta).length > 0) {
+          setDomainMetadata(prev => ({ ...prev, ...incomingDomainMeta }));
         }
       } else {
         // Dialog is closed. Fetch existing to check for duplicates and load data.
@@ -85,8 +100,8 @@ export default function ContentApp() {
         setUrl(targetUrl);
         setTitle(existing ? existing.title : (titleOverride || document.title));
         const existingSnippets = existing && existing.snippets ? existing.snippets : [];
-        if (incomingSnippet && !existingSnippets.find(s => s.text === incomingSnippet)) {
-          setSnippets([...existingSnippets, { text: incomingSnippet, added_at: new Date().toISOString() }]);
+        if (incomingSnippet && !existingSnippets.find(s => s.content === incomingSnippet)) {
+          setSnippets([...existingSnippets, { type: 'text', content: incomingSnippet, added_at: new Date().toISOString() }]);
         } else {
           setSnippets(existingSnippets);
         }
@@ -95,7 +110,18 @@ export default function ContentApp() {
         setTagsArray(mergedTags);
         
         setNote(existing ? (existing.note || incomingNote || '') : (incomingNote || ''));
-        setThumbnail(existing ? (existing.thumbnail || incomingThumbnail || '') : (incomingThumbnail || ''));
+        setAiSummary(existing ? (existing.ai_summary || '') : '');
+        
+        const existingMedia = existing && existing.multimedia ? existing.multimedia : [];
+        const mergedMedia = [...existingMedia];
+        if (incomingMultimedia) {
+           incomingMultimedia.forEach(m => {
+             if (!mergedMedia.find(existing => existing.url === m.url)) mergedMedia.push(m);
+           });
+        }
+        setMultimedia(mergedMedia);
+
+        setDomainMetadata(existing ? { ...(existing.domain_metadata || {}), ...(incomingDomainMeta || {}) } : (incomingDomainMeta || {}));
         setExistingId(existing ? existing.id : null);
         
         setSaving(false);
@@ -115,11 +141,15 @@ export default function ContentApp() {
           const targetUrl = window.__koshActivePostUrl || request.data.url || window.location.href;
           const incomingTitle = window.__koshActivePostTitle || request.data.title || document.title;
           const incomingSnippet = request.data.snippet || '';
-          const incomingNote = window.__koshActivePostCaption || '';
-          const incomingThumbnail = window.__koshActivePostThumbnail || '';
+          const incomingNote = window.__koshActivePostCaption || window.__koshActivePostNote || '';
+          const incomingMultimedia = window.__koshActivePostMultimedia || [];
+          if (window.__koshActivePostThumbnail && incomingMultimedia.length === 0) {
+            incomingMultimedia.push({ type: 'image', url: window.__koshActivePostThumbnail, alt: 'Thumbnail' });
+          }
           const incomingTags = window.__koshActivePostTags || [];
+          const incomingDomainMeta = window.__koshActiveDomainMetadata || {};
 
-          await openDialogFlow(targetUrl, incomingTitle, incomingSnippet, incomingNote, incomingThumbnail, incomingTags);
+          await openDialogFlow(targetUrl, incomingTitle, incomingSnippet, incomingNote, incomingMultimedia, incomingTags, incomingDomainMeta);
           sendResponse({ success: true });
         })();
         return true; // Keep the message channel open for the async response
@@ -127,8 +157,9 @@ export default function ContentApp() {
     };
 
     const handleInlineCapture = (event) => {
-      const { url, title, snippet, note, thumbnail, tags } = event.detail;
-      openDialogFlow(url || window.location.href, title, snippet || '', note || '', thumbnail || '', tags || []);
+      const { url, title, snippet, note, multimedia, thumbnail, tags, domain_metadata } = event.detail;
+      const mediaToPass = multimedia || (thumbnail ? [{ type: 'image', url: thumbnail, alt: 'Thumbnail' }] : []);
+      openDialogFlow(url || window.location.href, title, snippet || '', note || '', mediaToPass, tags || [], domain_metadata || {});
     };
     
     chrome.runtime.onMessage.addListener(handleMessage);
@@ -154,8 +185,8 @@ export default function ContentApp() {
 
   const captureSelection = () => {
     const selection = window.getSelection().toString().trim();
-    if (selection && !snippets.find(s => s.text === selection)) {
-      setSnippets([...snippets, { text: selection, added_at: new Date().toISOString() }]);
+    if (selection && !snippets.find(s => s.content === selection)) {
+      setSnippets([...snippets, { type: 'text', content: selection, added_at: new Date().toISOString() }]);
     }
   };
 
@@ -203,6 +234,49 @@ export default function ContentApp() {
     }
   };
 
+  const handleAIEnhance = async () => {
+    setEnriching(true);
+    setEnrichStatus('Preparing data...');
+    try {
+      let pageText = '';
+      let imageUrls = [];
+      
+      // If it's a generic link (little domain metadata), grab the active DOM text & images
+      if (Object.keys(domainMetadata).length === 0) {
+        pageText = document.body.innerText || '';
+        imageUrls = Array.from(document.querySelectorAll('img'))
+                         .map(img => img.src)
+                         .filter(src => src && src.startsWith('http'))
+                         .slice(0, 5);
+      }
+      
+      const enriched = await enrichLink({
+        url,
+        title,
+        tags: tagsArray,
+        snippets,
+        domain_metadata: domainMetadata
+      }, pageText, imageUrls, (msg) => setEnrichStatus(msg));
+      
+      if (enriched) {
+        if (enriched.title) setTitle(enriched.title);
+        if (enriched.tags) setTagsArray(Array.from(new Set([...tagsArray, ...enriched.tags])));
+        if (enriched.ai_summary) setAiSummary(enriched.ai_summary);
+        showToast('✨ AI Enhancement applied!');
+        setTimeout(() => setEnrichStatus(''), 3000); // Clear after success
+      } else {
+        // Leave the error message visible
+        showToast('❌ Failed to enhance');
+      }
+    } catch(err) {
+      console.error(err);
+      setEnrichStatus('Error running AI enhancement');
+      showToast('❌ Error running AI enhancement');
+    } finally {
+      setEnriching(false);
+    }
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -213,9 +287,11 @@ export default function ContentApp() {
         url,
         title,
         note,
+        ai_summary: aiSummary,
         tags: tagsArray,
         snippets: snippets,
-        thumbnail
+        multimedia: multimedia,
+        domain_metadata: domainMetadata
       });
       setDialogOpen(false);
       showToast('✅ Saved to Kosh');
@@ -267,7 +343,18 @@ export default function ContentApp() {
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 22h14a2 2 0 0 0 2-2V7.5L14.5 2H6a2 2 0 0 0-2 2v4"/><polyline points="14 2 14 8 20 8"/><path d="M2 15h10"/><path d="m9 18 3-3-3-3"/></svg>
                 <span>{existingId ? 'Edit saved link' : 'Save to Kosh'}</span>
               </div>
-              <button className="kosh-close-btn" onClick={() => setDialogOpen(false)}>×</button>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <button 
+                  type="button" 
+                  onClick={handleAIEnhance} 
+                  disabled={enriching}
+                  style={{ background: 'linear-gradient(135deg, #8b5cf6, #db2777)', border: 'none', color: '#fff', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></svg>
+                  {enriching ? 'Enhancing...' : 'Enhance'}
+                </button>
+                <button className="kosh-close-btn" onClick={() => setDialogOpen(false)}>×</button>
+              </div>
             </div>
             
             <form onSubmit={handleSave} className="kosh-form">
@@ -278,8 +365,20 @@ export default function ContentApp() {
               
               <div className="kosh-input-group">
                 <label>Note</label>
-                <textarea placeholder="Add context..." value={note} onChange={e => setNote(e.target.value)} />
+                <textarea placeholder="Add personal context..." value={note} onChange={e => setNote(e.target.value)} />
               </div>
+              
+              {aiSummary && (
+                <div className="kosh-input-group">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#8b5cf6' }}>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+                    AI Summary
+                  </label>
+                  <div style={{ background: 'var(--input-bg)', padding: '12px', borderRadius: '8px', fontSize: '13px', fontStyle: 'italic', color: 'var(--text-secondary)', borderLeft: '2px solid #8b5cf6' }}>
+                    {aiSummary}
+                  </div>
+                </div>
+              )}
 
               <div className="kosh-input-group">
                 <label>Tags</label>
@@ -315,7 +414,7 @@ export default function ContentApp() {
                         <div className="kosh-snippet-label">Snippet {idx + 1}</div>
                         <button type="button" onClick={(e) => { e.stopPropagation(); setSnippets(snippets.filter((_, i) => i !== idx)); }} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '16px', lineHeight: 1 }}>&times;</button>
                       </div>
-                      <div className="kosh-snippet-text">"{snip.text}"</div>
+                      <div className="kosh-snippet-text">"{snip.content}"</div>
                     </div>
                   ))
                 ) : (
@@ -332,6 +431,13 @@ export default function ContentApp() {
                   </div>
                 )}
               </div>
+              
+              {(enriching || enrichStatus) && (
+                <div className="kosh-status-bar">
+                  {enriching && <div className="kosh-spinner"></div>}
+                  <span>{enrichStatus}</span>
+                </div>
+              )}
               
               <button type="submit" className={`kosh-btn-save ${saving ? 'saving' : ''}`} disabled={saving}>
                 {saving ? 'Saving...' : (existingId ? 'Update Save' : 'Save to Kosh')}

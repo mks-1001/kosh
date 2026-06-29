@@ -1,7 +1,7 @@
 // src/background/index.js
 import { saveLink } from '../lib/storage';
 import { DEFAULT_PLATFORMS } from '../lib/utils';
-
+import { pushToDrive, pullFromDrive } from '../lib/sync';
 console.log("Kosh Background Service Worker Initialized.");
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -14,7 +14,7 @@ chrome.runtime.onInstalled.addListener(() => {
   
   chrome.storage.local.get(['hasSeenLanding', 'customPlatforms'], (result) => {
     if (!result.hasSeenLanding) {
-      chrome.tabs.create({ url: chrome.runtime.getURL('src/pages/dashboard/index.html') });
+      chrome.tabs.create({ url: 'http://localhost:8080' });
       chrome.storage.local.set({ hasSeenLanding: true });
     }
     if (!result.customPlatforms || result.customPlatforms.length === 0) {
@@ -23,19 +23,7 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 
-// Listen to storage changes to update the badge count
-chrome.storage.onChanged.addListener((changes, namespace) => {
-  if (namespace === 'local' && changes.links) {
-    const links = changes.links.newValue || [];
-    const count = links.length;
-    if (count > 0) {
-      chrome.action.setBadgeText({ text: count.toString() });
-      chrome.action.setBadgeBackgroundColor({ color: '#8b5cf6' }); 
-    } else {
-      chrome.action.setBadgeText({ text: '' });
-    }
-  }
-});
+// We no longer show the article count on the extension icon
 
 async function triggerDialog(tab, url, title, snippet) {
   try {
@@ -88,12 +76,54 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
 });
 
-// Initial badge update
-chrome.storage.local.get('links', (result) => {
-  const links = result.links || [];
-  const count = links.length;
-  if (count > 0) {
-    chrome.action.setBadgeText({ text: count.toString() });
-    chrome.action.setBadgeBackgroundColor({ color: '#8b5cf6' }); 
+// Clear any lingering badge from previous versions
+chrome.action.setBadgeText({ text: '' });
+
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === 'GET_SYNC_STATUS') {
+    chrome.identity.getAuthToken({ interactive: false }, function(token) {
+      if (!chrome.runtime.lastError && token) {
+        sendResponse({ status: 'Connected', isSyncing: false });
+      } else {
+        sendResponse({ status: 'Not connected', isSyncing: false });
+      }
+    });
+    return true; // async
+  }
+  
+  if (request.action === 'CONNECT_DRIVE') {
+    chrome.identity.getAuthToken({ interactive: true }, function(token) {
+      if (chrome.runtime.lastError) {
+        const msg = chrome.runtime.lastError.message;
+        if (msg.includes('bad client id')) {
+          sendResponse({ status: 'Configuration Required', isSyncing: false });
+        } else {
+          sendResponse({ status: 'Connection Failed', isSyncing: false });
+        }
+      } else {
+        sendResponse({ status: 'Connected', isSyncing: false });
+      }
+    });
+    return true;
+  }
+  
+  if (request.action === 'SYNC_PUSH') {
+    pushToDrive().then(() => {
+      sendResponse({ status: 'Connected', isSyncing: false });
+    }).catch((err) => {
+      console.error(err);
+      sendResponse({ status: 'Push Failed: ' + err.message, isSyncing: false });
+    });
+    return true;
+  }
+  
+  if (request.action === 'SYNC_PULL') {
+    pullFromDrive().then(() => {
+      sendResponse({ status: 'Connected', isSyncing: false });
+    }).catch((err) => {
+      console.error(err);
+      sendResponse({ status: 'Pull Failed: ' + err.message, isSyncing: false });
+    });
+    return true;
   }
 });

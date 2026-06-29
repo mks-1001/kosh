@@ -178,7 +178,35 @@
   justify-content: center;
 }
 .kosh-tag-pill button:hover {
-  color: #c4b5fd;
+  color: #ef4444;
+}
+
+/* AI Status Bar */
+.kosh-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--glass-bg);
+  padding: 10px 14px;
+  border-radius: 6px;
+  margin-top: 16px;
+  font-size: 12px;
+  color: #8b5cf6;
+  border: 1px solid rgba(139, 92, 246, 0.2);
+}
+
+.kosh-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(139, 92, 246, 0.3);
+  border-top: 2px solid #8b5cf6;
+  border-radius: 50%;
+  animation: kosh-spin 1s linear infinite;
+}
+
+@keyframes kosh-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
 }
 
 .kosh-input-group textarea {
