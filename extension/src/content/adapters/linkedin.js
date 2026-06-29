@@ -34,6 +34,21 @@ export const initLinkedinAdapter = () => {
       }
     }
     
+    // SPA Fallback: If we are on a dedicated post page, the feed is gone.
+    // However, <main> might still contain the left/right sidebars (with the user's own profile).
+    // We MUST target the center column to avoid extracting the wrong author!
+    if (!activePost && (window.location.pathname.includes('/posts/') || window.location.pathname.includes('/activity/'))) {
+      const centerColumn = document.querySelector('.scaffold-layout__main, .core-rail');
+      if (centerColumn && centerColumn.offsetParent !== null) {
+        return centerColumn;
+      }
+      
+      const mainNode = document.querySelector('main');
+      if (mainNode && mainNode.offsetParent !== null) {
+        return mainNode;
+      }
+    }
+
     return activePost || document.body;
   };
 
