@@ -51,10 +51,11 @@ export default function ContentApp() {
 
         setUrl(targetUrl);
         setTitle(existing ? existing.title : document.title);
-        setSnippets(existing && existing.snippets ? existing.snippets : []);
-        setTagsArray(existing && existing.tags ? existing.tags : []);
-        setNote(existing ? (existing.note || '') : '');
-        setAiSummary(existing ? (existing.ai_summary || '') : '');
+        const existingData = existing && existing.data ? existing.data : {};
+        setSnippets(existingData.snippets ? existingData.snippets : []);
+        setTagsArray(existingData.tags ? existingData.tags : []);
+        setNote(existingData.note || '');
+        setAiSummary(existingData.ai_summary || '');
         setExistingId(existing ? existing.id : null);
         
         setSaving(false);
@@ -99,20 +100,23 @@ export default function ContentApp() {
 
         setUrl(targetUrl);
         setTitle(existing ? existing.title : (titleOverride || document.title));
-        const existingSnippets = existing && existing.snippets ? existing.snippets : [];
+        
+        const existingData = existing && existing.data ? existing.data : {};
+        
+        const existingSnippets = existingData.snippets ? existingData.snippets : [];
         if (incomingSnippet && !existingSnippets.find(s => s.content === incomingSnippet)) {
           setSnippets([...existingSnippets, { type: 'text', content: incomingSnippet, added_at: new Date().toISOString() }]);
         } else {
           setSnippets(existingSnippets);
         }
         
-        const mergedTags = Array.from(new Set([...(existing && existing.tags ? existing.tags : []), ...(incomingTags || [])]));
+        const mergedTags = Array.from(new Set([...(existingData.tags ? existingData.tags : []), ...(incomingTags || [])]));
         setTagsArray(mergedTags);
         
-        setNote(existing ? (existing.note || incomingNote || '') : (incomingNote || ''));
-        setAiSummary(existing ? (existing.ai_summary || '') : '');
+        setNote(existingData.note || incomingNote || '');
+        setAiSummary(existingData.ai_summary || '');
         
-        const existingMedia = existing && existing.multimedia ? existing.multimedia : [];
+        const existingMedia = existingData.multimedia ? existingData.multimedia : [];
         const mergedMedia = [...existingMedia];
         if (incomingMultimedia) {
            incomingMultimedia.forEach(m => {
@@ -121,7 +125,7 @@ export default function ContentApp() {
         }
         setMultimedia(mergedMedia);
 
-        setDomainMetadata(existing ? { ...(existing.domain_metadata || {}), ...(incomingDomainMeta || {}) } : (incomingDomainMeta || {}));
+        setDomainMetadata(existingData.domain_metadata ? { ...existingData.domain_metadata, ...(incomingDomainMeta || {}) } : (incomingDomainMeta || {}));
         setExistingId(existing ? existing.id : null);
         
         setSaving(false);

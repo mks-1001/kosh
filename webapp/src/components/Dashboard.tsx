@@ -5,10 +5,25 @@ export const Dashboard = ({ data, loading, customPlatforms, theme, toggleTheme }
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
   const [viewLink, setViewLink] = useState<any>(null);
+  const [agentLogs, setAgentLogs] = useState<any[]>([]);
+  const [activeModalTab, setActiveModalTab] = useState('content');
 
   useEffect(() => {
-    window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_REQUEST_DATA'));
-  }, []);
+    if (viewLink) {
+      setActiveModalTab('content');
+    }
+  }, [viewLink]);
+
+  useEffect(() => {
+    if (viewLink && (viewLink.source === 'youtube' || viewLink.source === 'instagram')) {
+      fetch(`http://localhost:8000/links/${viewLink.id}/logs`)
+        .then(res => res.json())
+        .then(logs => setAgentLogs(logs))
+        .catch(err => console.error(err));
+    } else {
+      setAgentLogs([]);
+    }
+  }, [viewLink]);
 
   const filteredLinks = data.filter(l => {
     if (category !== 'all' && (l.source || '').toLowerCase() !== category) return false;
@@ -42,13 +57,14 @@ export const Dashboard = ({ data, loading, customPlatforms, theme, toggleTheme }
     return `${encodeURIComponent(start)},${encodeURIComponent(end)}`;
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (confirm("Delete this save?")) {
-      window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_DELETE_LINK', { detail: id }));
-      // Optimistically update the UI is not done here since data comes from App state, 
-      // but it will reload when the extension responds with new data (if we trigger it)
-      // Actually we just request data again.
-      setTimeout(() => window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_REQUEST_DATA')), 100);
+      try {
+        await fetch(`http://localhost:8000/links/${id}`, { method: 'DELETE' });
+        // The App.tsx has a polling interval, but we could trigger an immediate refresh if we had a callback
+      } catch (e) {
+        console.error(e);
+      }
     }
   };
 
@@ -208,7 +224,7 @@ export const Dashboard = ({ data, loading, customPlatforms, theme, toggleTheme }
                     })()}
                   </div>
                   <div className="card-date" style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                    {new Date(link.updated_at || link.saved_at).toLocaleString(undefined, {
+                    {new Date(link.updated_at || link.saved_at || link.created_at).toLocaleString(undefined, {
                       year: 'numeric',
                       month: 'short',
                       day: 'numeric',
@@ -259,76 +275,140 @@ export const Dashboard = ({ data, loading, customPlatforms, theme, toggleTheme }
               </div>
             ) : null}
 
-            <div style={{ marginBottom: '20px' }}>
-              <h4 style={{ fontSize: '12px', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '8px' }}>Personal Note</h4>
-              {viewLink.note ? (
-                <div style={{ background: 'var(--input-bg)', padding: '16px', borderRadius: '8px', color: 'var(--text-primary)', fontSize: '14px', borderLeft: '3px solid #64748b' }}>
-                  {viewLink.note}
-                </div>
-              ) : (
-                <div style={{ padding: '16px', border: '1px dashed var(--border-color)', borderRadius: '8px', color: 'var(--text-secondary)', fontSize: '13px', textAlign: 'center' }}>No personal note added</div>
-              )}
+            <div style={{ display: 'flex', gap: '20px', borderBottom: '1px solid var(--border-color)', marginBottom: '20px' }}>
+              <button 
+                onClick={() => setActiveModalTab('content')} 
+                style={{ background: 'none', border: 'none', color: activeModalTab === 'content' ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: activeModalTab === 'content' ? '600' : 'normal', padding: '0 0 8px 0', borderBottom: activeModalTab === 'content' ? '2px solid #8b5cf6' : '2px solid transparent', cursor: 'pointer', fontSize: '14px' }}
+              >
+                Content
+              </button>
+              <button 
+                onClick={() => setActiveModalTab('logs')} 
+                style={{ background: 'none', border: 'none', color: activeModalTab === 'logs' ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: activeModalTab === 'logs' ? '600' : 'normal', padding: '0 0 8px 0', borderBottom: activeModalTab === 'logs' ? '2px solid #f59e0b' : '2px solid transparent', cursor: 'pointer', fontSize: '14px' }}
+              >
+                Agent Logs {agentLogs.length > 0 ? `(${agentLogs.length})` : ''}
+              </button>
             </div>
-            
-            {viewLink.ai_summary && (
-              <div style={{ marginBottom: '20px' }}>
-                <h4 style={{ fontSize: '12px', color: '#8b5cf6', textTransform: 'uppercase', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-                  AI Summary
-                </h4>
-                <div style={{ background: 'rgba(139, 92, 246, 0.05)', padding: '16px', borderRadius: '8px', color: 'var(--text-primary)', fontSize: '14px', borderLeft: '3px solid #8b5cf6', fontStyle: 'italic' }}>
-                  {viewLink.ai_summary}
+
+            {activeModalTab === 'content' && (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+                  {/* Column 1: Notes and Summaries */}
+                  <div>
+                    <div style={{ marginBottom: '20px' }}>
+                      <h4 style={{ fontSize: '12px', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '8px' }}>Personal Note</h4>
+                      {viewLink.note ? (
+                        <div style={{ background: 'var(--input-bg)', padding: '16px', borderRadius: '8px', color: 'var(--text-primary)', fontSize: '14px', borderLeft: '3px solid #64748b' }}>
+                          {viewLink.note}
+                        </div>
+                      ) : (
+                        <div style={{ padding: '16px', border: '1px dashed var(--border-color)', borderRadius: '8px', color: 'var(--text-secondary)', fontSize: '13px', textAlign: 'center' }}>No personal note added</div>
+                      )}
+                    </div>
+                    
+                    {viewLink.ai_summary && (
+                      <div style={{ marginBottom: '20px' }}>
+                        <h4 style={{ fontSize: '12px', color: '#8b5cf6', textTransform: 'uppercase', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+                          AI Summary
+                        </h4>
+                        <div style={{ background: 'rgba(139, 92, 246, 0.05)', padding: '16px', borderRadius: '8px', color: 'var(--text-primary)', fontSize: '14px', borderLeft: '3px solid #8b5cf6', fontStyle: 'italic' }}>
+                          {viewLink.ai_summary}
+                        </div>
+                      </div>
+                    )}
+
+                    {viewLink.comments_summary && (
+                      <div style={{ marginBottom: '20px' }}>
+                        <h4 style={{ fontSize: '12px', color: '#06b6d4', textTransform: 'uppercase', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                          Comments Sentiment
+                        </h4>
+                        <div style={{ background: 'rgba(6, 182, 212, 0.05)', padding: '16px', borderRadius: '8px', color: 'var(--text-primary)', fontSize: '14px', borderLeft: '3px solid #06b6d4', fontStyle: 'italic' }}>
+                          {viewLink.comments_summary}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Column 2: Snippets */}
+                  <div>
+                    <div style={{ marginBottom: '20px' }}>
+                      <h4 style={{ fontSize: '12px', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '8px' }}>Snippets</h4>
+                      {viewLink.snippets && viewLink.snippets.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                          {viewLink.snippets.map((snip: any, idx: number) => (
+                            <div key={idx} style={{ background: 'rgba(139, 92, 246, 0.1)', padding: '16px', borderRadius: '8px', color: 'var(--text-primary)', fontSize: '14px', borderLeft: '3px solid #8b5cf6' }}>
+                              <div style={{ fontStyle: 'italic', marginBottom: '12px' }}>"{snip.text}"</div>
+                              <div style={{ display: 'flex', gap: '12px' }}>
+                                <a 
+                                  href={`${viewLink.url}#:~:text=${formatTextFragment(snip.text)}`} 
+                                  target="_blank" 
+                                  rel="noreferrer"
+                                  style={{ fontSize: '12px', color: '#8b5cf6', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '4px' }}
+                                >
+                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                                  View on Website
+                                </a>
+                                <button 
+                                  onClick={() => handleDeleteSnippet(idx)} 
+                                  style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '12px', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', gap: '4px' }}
+                                >
+                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div style={{ padding: '16px', border: '1px dashed var(--border-color)', borderRadius: '8px', color: 'var(--text-secondary)', fontSize: '13px', textAlign: 'center' }}>No snippets captured</div>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
+
+                <div style={{ marginTop: '12px', marginBottom: '10px' }}>
+                  <h4 style={{ fontSize: '12px', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '8px' }}>Tags</h4>
+                  {viewLink.tags && viewLink.tags.length > 0 ? (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      <span className="tag" style={{ background: '#64748b', color: '#fff' }}>{viewLink.source}</span>
+                      {viewLink.tags.map((t: string, i: number) => <span key={i} className="tag">{t}</span>)}
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      <span className="tag" style={{ background: '#64748b', color: '#fff' }}>{viewLink.source}</span>
+                      <span style={{ color: 'var(--text-secondary)', fontSize: '13px', padding: '2px 0' }}>No extra tags</span>
+                    </div>
+                  )}
+                </div>
+              </>
             )}
 
-            <div style={{ marginBottom: '20px' }}>
-              <h4 style={{ fontSize: '12px', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '8px' }}>Snippets</h4>
-              {viewLink.snippets && viewLink.snippets.length > 0 ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {viewLink.snippets.map((snip: any, idx: number) => (
-                    <div key={idx} style={{ background: 'rgba(139, 92, 246, 0.1)', padding: '16px', borderRadius: '8px', color: 'var(--text-primary)', fontSize: '14px', borderLeft: '3px solid #8b5cf6' }}>
-                      <div style={{ fontStyle: 'italic', marginBottom: '12px' }}>"{snip.text}"</div>
-                      <div style={{ display: 'flex', gap: '12px' }}>
-                        <a 
-                          href={`${viewLink.url}#:~:text=${formatTextFragment(snip.text)}`} 
-                          target="_blank" 
-                          rel="noreferrer"
-                          style={{ fontSize: '12px', color: '#8b5cf6', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '4px' }}
-                        >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-                          View on Website
-                        </a>
-                        <button 
-                          onClick={() => handleDeleteSnippet(idx)} 
-                          style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '12px', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', gap: '4px' }}
-                        >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                          Delete
-                        </button>
-                      </div>
+            {activeModalTab === 'logs' && (
+              <>
+                {agentLogs && agentLogs.length > 0 ? (
+                  <div style={{ marginBottom: '20px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      {agentLogs.map((log: any, idx: number) => (
+                        <div key={idx} style={{ background: 'var(--input-bg)', padding: '12px', borderRadius: '8px', borderLeft: '3px solid #f59e0b', fontSize: '13px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                            <strong style={{ color: '#f59e0b' }}>Step: {log.step}</strong>
+                            <span style={{ color: 'var(--text-secondary)' }}>{new Date(log.timestamp).toLocaleTimeString()}</span>
+                          </div>
+                          <div style={{ marginBottom: '4px', color: 'var(--text-primary)' }}><strong>Action:</strong> {log.action}</div>
+                          <div style={{ color: 'var(--text-secondary)', background: 'var(--bg-primary)', padding: '8px', borderRadius: '4px', marginTop: '8px', fontFamily: 'monospace', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                            {log.result}
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <div style={{ padding: '16px', border: '1px dashed var(--border-color)', borderRadius: '8px', color: 'var(--text-secondary)', fontSize: '13px', textAlign: 'center' }}>No snippets captured</div>
-              )}
-            </div>
-
-            <div style={{ marginBottom: '20px' }}>
-              <h4 style={{ fontSize: '12px', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '8px' }}>Tags</h4>
-              {viewLink.tags && viewLink.tags.length > 0 ? (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                  <span className="tag" style={{ background: '#64748b', color: '#fff' }}>{viewLink.source}</span>
-                  {viewLink.tags.map((t: string, i: number) => <span key={i} className="tag">{t}</span>)}
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                  <span className="tag" style={{ background: '#64748b', color: '#fff' }}>{viewLink.source}</span>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '13px', padding: '2px 0' }}>No extra tags</span>
-                </div>
-              )}
-            </div>
+                  </div>
+                ) : (
+                  <div style={{ padding: '24px', border: '1px dashed var(--border-color)', borderRadius: '8px', color: 'var(--text-secondary)', fontSize: '13px', textAlign: 'center' }}>No agent logs found for this item.</div>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}

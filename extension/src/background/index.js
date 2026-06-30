@@ -1,7 +1,6 @@
 // src/background/index.js
 import { saveLink } from '../lib/storage';
 import { DEFAULT_PLATFORMS } from '../lib/utils';
-import { pushToDrive, pullFromDrive } from '../lib/sync';
 console.log("Kosh Background Service Worker Initialized.");
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -78,52 +77,3 @@ chrome.commands.onCommand.addListener(async (command) => {
 
 // Clear any lingering badge from previous versions
 chrome.action.setBadgeText({ text: '' });
-
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === 'GET_SYNC_STATUS') {
-    chrome.identity.getAuthToken({ interactive: false }, function(token) {
-      if (!chrome.runtime.lastError && token) {
-        sendResponse({ status: 'Connected', isSyncing: false });
-      } else {
-        sendResponse({ status: 'Not connected', isSyncing: false });
-      }
-    });
-    return true; // async
-  }
-  
-  if (request.action === 'CONNECT_DRIVE') {
-    chrome.identity.getAuthToken({ interactive: true }, function(token) {
-      if (chrome.runtime.lastError) {
-        const msg = chrome.runtime.lastError.message;
-        if (msg.includes('bad client id')) {
-          sendResponse({ status: 'Configuration Required', isSyncing: false });
-        } else {
-          sendResponse({ status: 'Connection Failed', isSyncing: false });
-        }
-      } else {
-        sendResponse({ status: 'Connected', isSyncing: false });
-      }
-    });
-    return true;
-  }
-  
-  if (request.action === 'SYNC_PUSH') {
-    pushToDrive().then(() => {
-      sendResponse({ status: 'Connected', isSyncing: false });
-    }).catch((err) => {
-      console.error(err);
-      sendResponse({ status: 'Push Failed: ' + err.message, isSyncing: false });
-    });
-    return true;
-  }
-  
-  if (request.action === 'SYNC_PULL') {
-    pullFromDrive().then(() => {
-      sendResponse({ status: 'Connected', isSyncing: false });
-    }).catch((err) => {
-      console.error(err);
-      sendResponse({ status: 'Pull Failed: ' + err.message, isSyncing: false });
-    });
-    return true;
-  }
-});

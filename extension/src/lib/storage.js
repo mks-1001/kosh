@@ -1,65 +1,71 @@
 import { generateId, detectPlatform } from './utils';
 import { createBaseLink, mergeLinkData } from './schema';
-import { enrichLink } from './gemini';
+
+const API_URL = 'http://localhost:8000';
 
 export const getLinks = async () => {
-  const data = await chrome.storage.local.get('links');
-  let links = data.links || [];
-  
-  // Data migration: convert context_snippet to snippets array
-  links = links.map(link => {
-    if (link.context_snippet && (!link.snippets || link.snippets.length === 0)) {
-      link.snippets = [{
-        text: link.context_snippet,
-        added_at: link.saved_at || new Date().toISOString()
-      }];
-    }
-    if (!link.snippets) {
-      link.snippets = [];
-    }
-    return link;
-  });
-  
-  return links;
+  try {
+    const res = await fetch(`${API_URL}/links`);
+    if (!res.ok) throw new Error("Failed to fetch from backend");
+    const links = await res.json();
+    return links;
+  } catch (err) {
+    console.error("Backend fetch error:", err);
+    return [];
+  }
 };
 
 export const saveLink = async (linkData) => {
-  const links = await getLinks();
-  
-  // Find existing
-  let existingIndex = -1;
-  if (linkData.id) {
-    existingIndex = links.findIndex(l => l.id === linkData.id);
-  } else if (linkData.url) {
-    existingIndex = links.findIndex(l => l.url === linkData.url);
+  try {
+    const platform = (await detectPlatform(linkData.url)).toLowerCase();
+    const status = (platform === 'youtube' || platform === 'instagram') ? 'unprocessed' : 'done';
+    
+    // Prepare the payload
+    const payload = {
+      url: linkData.url,
+      title: linkData.title || linkData.url,
+      platform: platform,
+      data: {
+        ...linkData,
+        id: undefined,
+        url: undefined,
+        title: undefined,
+        source: undefined,
+        status: undefined
+      },
+      status: status
+    };
+    
+    let res;
+    if (linkData.id) {
+       res = await fetch(`${API_URL}/links/${linkData.id}`, {
+         method: 'PUT',
+         headers: { 'Content-Type': 'application/json' },
+         body: JSON.stringify(payload)
+       });
+    } else {
+       res = await fetch(`${API_URL}/links`, {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+         body: JSON.stringify(payload)
+       });
+    }
+    
+    if (!res.ok) throw new Error("Failed to save to backend");
+    return await res.json();
+  } catch (err) {
+    console.error("Backend save error:", err);
+    throw err;
   }
-
-  let finalLink;
-  if (existingIndex > -1) {
-    finalLink = mergeLinkData(links[existingIndex], linkData);
-  } else {
-    // Create new using base schema
-    const base = await createBaseLink(linkData.url, linkData.title, "", linkData.note);
-    finalLink = mergeLinkData(base, linkData);
-  }
-
-  // Gemini Enrichment is now on-demand via the UI.
-  // We no longer automatically trigger it during saveLink.
-
-  if (existingIndex > -1) {
-    links[existingIndex] = finalLink;
-  } else {
-    links.unshift(finalLink); 
-  }
-  
-  await chrome.storage.local.set({ links });
-  return finalLink;
 };
 
 export const deleteLink = async (id) => {
-  let links = await getLinks();
-  links = links.filter(l => l.id !== id);
-  await chrome.storage.local.set({ links });
+  try {
+     const res = await fetch(`${API_URL}/links/${id}`, { method: 'DELETE' });
+     if (!res.ok) throw new Error("Failed to delete from backend");
+  } catch (err) {
+     console.error("Backend delete error:", err);
+  }
 };
 
 export const exportJSON = async () => {

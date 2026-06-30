@@ -24,3 +24,6 @@ __pycache__/
 
 *_secret_*.json
 *.env
+
+*.db
+*uv.lock

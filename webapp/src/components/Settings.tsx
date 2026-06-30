@@ -1,78 +1,94 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
-export const Settings = ({ customPlatforms, theme, toggleTheme, token }: any) => {
-  const [syncStatus, setSyncStatus] = useState('Checking connection...');
+export const Settings = ({ customPlatforms, setCustomPlatforms, theme, toggleTheme, user }: any) => {
   const [newPlatformDomain, setNewPlatformDomain] = useState('');
   const [newPlatformLabel, setNewPlatformLabel] = useState('');
   const [newPlatformColor, setNewPlatformColor] = useState('#8b5cf6');
   const [isSyncing, setIsSyncing] = useState(false);
 
-  useEffect(() => {
-    const handleStatus = (e: any) => {
-      setSyncStatus(e.detail.status);
-      setIsSyncing(e.detail.isSyncing || false);
-    };
-    window.addEventListener('KOSH_WEBAPP_SYNC_STATUS', handleStatus);
-    
-    // Request initial status
-    if (token === 'dev-token') {
-      window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_GET_SYNC_STATUS'));
+  const handleExport = async () => {
+    try {
+      window.open('http://localhost:8000/drive/download', '_blank');
+    } catch (e) {
+      console.error(e);
+      alert("Export failed");
     }
-    
-    return () => window.removeEventListener('KOSH_WEBAPP_SYNC_STATUS', handleStatus);
-  }, [token]);
-
-  const handleExport = () => {
-    if (token === 'dev-token') window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_EXPORT_DATA'));
   };
 
-  const handleClear = () => {
+  const handleClear = async () => {
     if (confirm("Are you sure you want to delete all local saves? This cannot be undone.")) {
-      if (token === 'dev-token') {
-        window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_CLEAR_DATA'));
-        setTimeout(() => window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_REQUEST_DATA')), 100);
+      try {
+        await fetch('http://localhost:8000/clear', { method: 'DELETE', credentials: 'include' });
+        alert("Database cleared");
+      } catch(e) {
+        console.error(e);
       }
     }
   };
 
-  const handleImport = (e: any) => {
+  const handleImport = async (e: any) => {
     const file = e.target.files[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event: any) => {
-      try {
-        const importedData = JSON.parse(event.target.result);
-        if (!Array.isArray(importedData)) {
-          alert("Invalid file format. Expected a JSON array.");
-          return;
-        }
-        if (token === 'dev-token') {
-          window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_IMPORT_DATA', { detail: importedData }));
-          setTimeout(() => window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_REQUEST_DATA')), 100);
-        }
-      } catch (err) {
-        console.error("Import error:", err);
-        alert("Error parsing the JSON file.");
-      }
-    };
-    reader.readAsText(file);
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      const res = await fetch('http://localhost:8000/drive/upload', {
+        method: 'POST',
+        body: formData,
+        credentials: 'include'
+      });
+      if (res.ok) alert("Database uploaded successfully");
+      else alert("Upload failed");
+    } catch (err) {
+      console.error("Import error:", err);
+      alert("Error uploading file.");
+    }
     e.target.value = '';
   };
 
-  const handlePush = () => {
+  const handlePush = async () => {
     setIsSyncing(true);
-    if (token === 'dev-token') window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_SYNC_PUSH'));
+    try {
+      const res = await fetch('http://localhost:8000/drive/push', { 
+        method: 'POST',
+        credentials: 'include'
+      });
+      if (res.ok) alert("Pushed to Google Drive via backend");
+      else alert("Push failed: " + (await res.text()));
+    } catch (e) {
+      console.error(e);
+      alert("Push failed");
+    }
+    setIsSyncing(false);
   };
 
-  const handlePull = () => {
+  const handlePull = async () => {
     setIsSyncing(true);
-    if (token === 'dev-token') window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_SYNC_PULL'));
+    try {
+      const res = await fetch('http://localhost:8000/drive/pull', { 
+        method: 'POST',
+        credentials: 'include'
+      });
+      if (res.ok) alert("Pulled from Google Drive via backend");
+      else alert("Pull failed: " + (await res.text()));
+    } catch (e) {
+      console.error(e);
+      alert("Pull failed");
+    }
+    setIsSyncing(false);
   };
 
-  const handleConnectDrive = () => {
-    if (token === 'dev-token') window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_CONNECT_DRIVE'));
+  const handleLogout = async () => {
+    try {
+      await fetch('http://localhost:8000/auth/logout', { method: 'POST', credentials: 'include' });
+      localStorage.removeItem('kosh_user');
+      window.location.href = '/';
+    } catch (e) {
+      console.error(e);
+    }
   };
 
   const handleAddPlatform = () => {
@@ -90,20 +106,13 @@ export const Settings = ({ customPlatforms, theme, toggleTheme, token }: any) =>
       color: newPlatformColor
     };
     
-    if (token === 'dev-token') {
-      window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_ADD_PLATFORM', { detail: newPlatform }));
-      setTimeout(() => window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_REQUEST_DATA')), 100);
-    }
-    
+    setCustomPlatforms([...customPlatforms, newPlatform]);
     setNewPlatformDomain('');
     setNewPlatformLabel('');
   };
 
   const handleRemovePlatform = (index: number) => {
-    if (token === 'dev-token') {
-      window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_REMOVE_PLATFORM', { detail: index }));
-      setTimeout(() => window.dispatchEvent(new CustomEvent('KOSH_WEBAPP_REQUEST_DATA')), 100);
-    }
+    setCustomPlatforms(customPlatforms.filter((_: any, i: number) => i !== index));
   };
 
   return (
@@ -135,36 +144,35 @@ export const Settings = ({ customPlatforms, theme, toggleTheme, token }: any) =>
         <div className="settings-container" style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '32px', alignItems: 'start' }}>
           
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-            <div className="settings-group" style={{ marginBottom: 0 }}>
-              <h2>Google Drive Sync</h2>
-              <div className="setting-item" style={{ flexDirection: 'column', alignItems: 'flex-start' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
-                  <div>
-                    <div className="setting-title">Sync Status</div>
-                    <div className="setting-desc" style={{ color: syncStatus === 'Connected' ? '#10b981' : (syncStatus.includes('Fail') || syncStatus.includes('Required') || syncStatus === 'Not connected' ? '#ef4444' : '#94a3b8') }}>
-                      {syncStatus}
-                    </div>
-                  </div>
-                  <button 
-                    className="btn" 
-                    onClick={handleConnectDrive} 
-                    disabled={syncStatus === 'Connected'}
-                  >
-                    {syncStatus === 'Connected' ? 'Connected' : 'Connect Drive'}
-                  </button>
+            <div className="settings-card" style={{ marginBottom: '0' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                <img src={user?.picture} alt="Profile" style={{ width: '48px', height: '48px', borderRadius: '50%' }} />
+                <div>
+                  <h3 style={{ margin: '0 0 4px 0', fontSize: '18px' }}>{user?.name}</h3>
+                  <p style={{ margin: '0', color: 'var(--text-secondary)' }}>{user?.email}</p>
                 </div>
+                <button 
+                  onClick={handleLogout} 
+                  style={{ marginLeft: 'auto', padding: '8px 16px', background: '#ef4444', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                >
+                  Logout
+                </button>
               </div>
+            </div>
+
+            <div className="settings-group" style={{ marginBottom: 0 }}>
+              <h2>Google Drive Backup (Backend Sync)</h2>
               <div className="setting-item">
                 <div>
                   <div className="setting-title">Manual Sync</div>
                   <div className="setting-desc">Force push or pull from Drive</div>
                 </div>
                 <div style={{ display: 'flex', gap: '8px' }}>
-                  <button className="btn" onClick={handlePull} disabled={syncStatus !== 'Connected' || isSyncing}>
-                    {isSyncing ? 'Syncing...' : 'Pull'}
+                  <button className="btn" onClick={handlePull} disabled={isSyncing}>
+                    {isSyncing ? 'Syncing...' : 'Pull JSON'}
                   </button>
-                  <button className="btn" onClick={handlePush} disabled={syncStatus !== 'Connected' || isSyncing}>
-                    {isSyncing ? 'Syncing...' : 'Push'}
+                  <button className="btn" onClick={handlePush} disabled={isSyncing}>
+                    {isSyncing ? 'Syncing...' : 'Push JSON'}
                   </button>
                 </div>
               </div>
@@ -202,9 +210,9 @@ export const Settings = ({ customPlatforms, theme, toggleTheme, token }: any) =>
               <div className="setting-item" style={{ alignItems: 'center' }}>
                 <div>
                   <div className="setting-title">Clear Local Data</div>
-                  <div className="setting-desc">Delete all saves from this browser</div>
+                  <div className="setting-desc">Delete all saves from the database</div>
                 </div>
-                <button className="btn btn-danger" style={{ minWidth: '130px' }} onClick={handleClear}>Clear Data</button>
+                <button className="btn btn-danger" style={{ minWidth: '130px' }} onClick={handleClear}>Clear DB</button>
               </div>
             </div>
           </div>
